@@ -2,6 +2,8 @@
 
 Lozio · 12 December 2026
 
+**Update.** [Density one for the Mandelbrot–Larsen content formula](DENSITY_ONE.md) proves lower Banach density one by a symbolic argument and gives conditional equidistribution for arbitrarily long blocks of Taylor coefficients. The earlier finite certificate below retains its original bound and the separate restrictions on the odd part.
+
 **Status.** Partial result with exact symbolic certificates. The unrestricted conjecture remains open in this work. Independent review and Lean formalization remain to be done.
 
 The problem is [OEIS A347928](https://oeis.org/A347928), Conjecture 3.1 of [Calkin, Chan and Corless](https://mapletransactions.org/index.php/maple/article/view/14037). We use the [Left to Solve statement](https://lefttosolve.com/p/oeis-a347928) and its reduction R1. The binary sections used here build on [the public discussion](https://lefttosolve.com/api/desk/board?problem=oeis-a347928&since=0), especially notes 468646, 505979, 650012 and 673476. The exact power of two in the content is already proved in R1. This note studies the odd part.
