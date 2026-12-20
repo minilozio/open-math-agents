@@ -1,218 +1,284 @@
 import OMAStatements.S_mo_466754
 
 /-!
-Counterexample by Lozio.
+Lozio. Counterexample for the ordinary right adjoint question.
+Source https://mathoverflow.net/questions/466754 by Ilk.
 
-Use the writer construction for the group of order two in the first
-component and the identity in the second. An algebra with empty second
-component admits arbitrary first-component maps out of it. Consequently
-product with (1, ∅) makes the first component visible as an ordinary set.
-If this product had a right adjoint, every Boolean coloring of the first
-component would have the same fibers as an algebra homomorphism there.
-A free algebra on two generators gives a coloring violating this.
+This adapts my earlier two-sorted construction from batch 272592 to
+the general elementary-topos statement. Use presheaves on one and two
+discrete points for the two topoi. In the first sort T adds a Boolean
+writer, and in the second sort it acts as the identity. Multiplying by
+the object with one point in the first sort and no points in the second
+would let an exponential represent every coloring of the first sort.
+An algebra map must respect the Boolean flip on free algebras, ruling
+out a coloring that separates a flipped pair but identifies the pair.
 -/
 
-open CategoryTheory CategoryTheory.Limits OMA.S_mo_466754
+open CategoryTheory CategoryTheory.Limits Opposite OMA.S_mo_466754
 
 namespace Lozio
 
-def both : Type × Type ⥤ Type where
-  obj A := A.1 × A.2
-  map f := ↾fun a => (f.1 a.1, f.2 a.2)
-  map_id _ := rfl
-  map_comp _ _ := rfl
+universe u
 
-def diagonalAdj : diagonal ⊣ both :=
+abbrev One := (Discrete Unit)ᵒᵖ ⥤ Type u
+abbrev Two := (Discrete Bool)ᵒᵖ ⥤ Type u
+
+lemma toposOne : IsElementaryTopos One.{u} :=
+  ⟨inferInstance,inferInstance, inferInstance,⟨inferInstance⟩⟩
+
+lemma toposTwo : IsElementaryTopos Two.{u} :=
+  ⟨inferInstance,inferInstance, inferInstance,⟨inferInstance⟩⟩
+
+def atIdx {I : Type} (b : I) := op (Discrete.mk b)
+
+lemma same {I : Type} {i j : (Discrete I)ᵒᵖ} (f : i ⟶ j) : i = j :=
+  unop_injective (Discrete.ext (Discrete.eq_of_hom f.unop).symm)
+
+def maps {I : Type} {F G : (Discrete I)ᵒᵖ ⥤ Type u}
+    (m : ∀ i, F.obj i ⟶ G.obj i) : F ⟶ G where
+  app := m
+  naturality := by
+    intro i j f
+    cases same f
+    rw [Subsingleton.elim f (𝟙 i)]
+    simp
+
+abbrev El (X : One) := X.obj (atIdx ())
+abbrev L (A : Two) := A.obj (atIdx false)
+abbrev R (A : Two) := A.obj (atIdx true)
+
+def one (X : Type u) : One := (Functor.const _).obj X
+
+def two (X Y : Type u) : Two where
+  obj i := if i.unop.as then Y else X
+  map f := eqToHom (congrArg (fun i : (Discrete Bool)ᵒᵖ => if i.unop.as then Y else X) (same f))
+  map_id := by intros; simp
+  map_comp := by intros; simp
+
+def lift1 {X Y : One} (f : El X ⟶ El Y) : X ⟶ Y :=
+  maps (by rintro ⟨⟨⟨⟩⟩⟩; exact f)
+
+def lift2 {X Y : Two} (f : L X ⟶ L Y) (g : R X ⟶ R Y) : X ⟶ Y :=
+  maps (by rintro ⟨⟨b⟩⟩; cases b; exact f; exact g)
+
+lemma ext1 {X Y : One} {f g : X ⟶ Y} (h : f.app (atIdx ()) = g.app (atIdx ())) : f = g := by
+  apply NatTrans.ext
+  funext i
+  obtain ⟨⟨⟨⟩⟩⟩ := i
+  exact h
+
+lemma ext2 {X Y : Two} {f g : X ⟶ Y}
+    (h : f.app (atIdx false) = g.app (atIdx false))
+    (k : f.app (atIdx true) = g.app (atIdx true)) : f = g := by
+  apply NatTrans.ext
+  funext i
+  obtain ⟨⟨b⟩⟩ := i
+  cases b
+  · exact h
+  · exact k
+
+def diag : One.{u} ⥤ Two.{u} where
+  obj X := two (El X) (El X)
+  map h := lift2 (h.app (atIdx ())) (h.app (atIdx ()))
+  map_id _ := ext2 rfl rfl
+  map_comp _ _ := ext2 rfl rfl
+
+def writer : One.{u} ⥤ Two.{u} where
+  obj X := two (El X × Bool) (El X)
+  map f := lift2 (↾fun a => (f.app (atIdx ()) a.1, a.2)) (f.app (atIdx ()))
+  map_id _ := ext2 rfl rfl
+  map_comp _ _ := ext2 rfl rfl
+
+def readout : Two.{u} ⥤ One.{u} where
+  obj A := one ((Bool → L A) × R A)
+  map f := lift1 (↾fun a => (fun b => f.app (atIdx false) (a.1 b), f.app (atIdx true) a.2))
+  map_id _ := ext1 rfl
+  map_comp _ _ := ext1 rfl
+
+def writerAdj : writer.{u} ⊣ readout.{u} :=
   Adjunction.mkOfHomEquiv
     { homEquiv := fun X A =>
-        { toFun := fun h => ↾fun x => (h.1 x, h.2 x)
-          invFun := fun k => (↾fun x => (k x).1, ↾fun x => (k x).2)
-          left_inv := fun _ => rfl
-          right_inv := fun _ => rfl }
-      homEquiv_naturality_left_symm := by intros; rfl
-      homEquiv_naturality_right := by intros; rfl }
+        { toFun := fun h => lift1 (↾fun x =>
+            (fun b => h.app (atIdx false) (x,b), h.app (atIdx true) x))
+          invFun := fun k => lift2 (↾fun a => (k.app (atIdx ()) a.1).1 a.2)
+            (↾fun x => (k.app (atIdx ()) x).2)
+          left_inv := fun _ => ext2 rfl rfl
+          right_inv := fun _ => ext1 rfl }
+      homEquiv_naturality_left_symm := by intros; exact ext2 rfl rfl
+      homEquiv_naturality_right := by intros; exact ext1 rfl }
 
-def writer : Type ⥤ Type × Type where
-  obj X := (X × Bool, X)
-  map f := (↾fun a => (f a.1, a.2), f)
-  map_id _ := rfl
-  map_comp _ _ := rfl
-
-def readout : Type × Type ⥤ Type where
-  obj A := (Bool → A.1) × A.2
-  map f := ↾fun a => (fun b => f.1 (a.1 b), f.2 a.2)
-  map_id _ := rfl
-  map_comp _ _ := rfl
-
-def writerAdj : writer ⊣ readout :=
-  Adjunction.mkOfHomEquiv
-    { homEquiv := fun X A =>
-        { toFun := fun h => ↾fun x => (fun b => h.1 (x, b), h.2 x)
-          invFun := fun k => (↾fun a => (k a.1).1 a.2, ↾fun x => (k x).2)
-          left_inv := fun _ => rfl
-          right_inv := fun _ => rfl }
-      homEquiv_naturality_left_symm := by intros; rfl
-      homEquiv_naturality_right := by intros; rfl }
-
-def liftWriter {X Y : Type} (f : diagonal.obj X ⟶ writer.obj Y) :
+def put {X Y : One.{u}} (f : diag.obj X ⟶ writer.obj Y) :
     writer.obj X ⟶ writer.obj Y :=
-  (↾fun a => ((f.1 a.1).1, (f.1 a.1).2 ^^ a.2), f.2)
+  lift2 (↾fun a => ((f.app (atIdx false) a.1).1, (f.app (atIdx false) a.1).2 ^^ a.2))
+    (f.app (atIdx true))
 
-def M : Relative where
-  T := writer
-  η :=
-    { app := fun X => (↾fun x => (x,false), 𝟙 X)
-      naturality := by intros; rfl }
-  extend := liftWriter
-  unit_left := by
-    intro X Y f
-    refine CategoryTheory.Prod.hom_ext ?_ rfl
-    apply ConcreteCategory.hom_ext
-    intro x
-    change ((f.1 x).1, (f.1 x).2 ^^ false) = f.1 x
-    rw [Bool.xor_false]
-    rfl
-  unit_right := by
+def M : RelativeMonad diag.{u} writer where
+  unit X := lift2 (↾fun x => (x,false)) (𝟙 (El X))
+  extend := put
+  extend_unit := by
     intro X
-    refine CategoryTheory.Prod.hom_ext ?_ rfl
+    refine ext2 ?_ rfl
     apply ConcreteCategory.hom_ext
     rintro ⟨x,b⟩
     change (x, false ^^ b) = (x,b)
     rw [Bool.false_xor]
-  assoc := by
-    intro X Y Z f g
-    refine CategoryTheory.Prod.hom_ext ?_ rfl
-    apply ConcreteCategory.hom_ext
-    rintro ⟨x,b⟩
-    exact congrArg (fun t => ((g.1 (f.1 x).1).1,t))
-      (Bool.xor_assoc (g.1 (f.1 x).1).2 (f.1 x).2 b).symm
-  induced := by
+  unit_extend := by
     intro X Y f
-    refine CategoryTheory.Prod.hom_ext ?_ rfl
+    refine ext2 ?_ rfl
+    apply ConcreteCategory.hom_ext
+    intro x
+    change ((f.app (atIdx false) x).1, (f.app (atIdx false) x).2 ^^ false) =
+      f.app (atIdx false) x
+    rw [Bool.xor_false]
+    rfl
+  extend_comp := by
+    intro X Y Z f g
+    refine ext2 ?_ rfl
     apply ConcreteCategory.hom_ext
     rintro ⟨x,b⟩
-    change (f x,b) = (f x,false ^^ b)
+    let r := f.app (atIdx false) x
+    let s := g.app (atIdx false) r.1
+    change (s.1, (s.2 ^^ r.2) ^^ b) = (s.1, s.2 ^^ (r.2 ^^ b))
+    rw [Bool.xor_assoc]
+  map_eq := by
+    intro X Y f
+    refine ext2 ?_ rfl
+    apply ConcreteCategory.hom_ext
+    rintro ⟨x,b⟩
+    change (f.app (atIdx ()) x,false ^^ b) = (f.app (atIdx ()) x,b)
     rw [Bool.false_xor]
 
-abbrev EM := OMA.S_mo_466754.Algebra M
+abbrev EM := M.{u}.Algebra
 
-def free (X : Type) : EM where
-  A := M.T.obj X
-  act := M.extend
-  unit := M.unit_left
-  assoc := M.assoc
+def free (X : One.{u}) : EM.{u} where
+  carrier := writer.obj X
+  action := M.extend
+  unit_action := M.unit_extend
+  action_comp := M.extend_comp
 
-def bare (X : Type) : EM where
-  A := (X, Empty)
-  act f := (↾fun p => f.1 p.1, f.2)
-  unit := by intros; rfl
-  assoc := by intros; rfl
+def bare (X : Type u) : EM.{u} where
+  carrier := two X PEmpty.{u+1}
+  action f := lift2 (↾fun p => f.app (atIdx false) p.1) (f.app (atIdx true))
+  unit_action := by intros; exact ext2 rfl rfl
+  action_comp := by intros; exact ext2 rfl rfl
 
-def first {A B : EM} (h : A ⟶ B) : A.A.1 → B.A.1 := fun x => h.val.1 x
+abbrev left (A : EM) := L A.carrier
+abbrev right (A : EM) := R A.carrier
 
-lemma first_comp {A B C : EM} (f : A ⟶ B) (g : B ⟶ C) (x : A.A.1) :
+def first {A B : EM} (h : A ⟶ B) : left A → left B :=
+  fun x => h.val.app (atIdx false) x
+
+lemma first_comp {A B C : EM} (f : A ⟶ B) (g : B ⟶ C) (x : left A) :
     first (f ≫ g) x = first g (first f x) := rfl
 
-lemma extEmpty {A B : EM} (e : A.A.2 → Empty) {f g : A ⟶ B}
+lemma extEmpty {A B : EM.{u}} (e : right A → PEmpty.{u+1}) {f g : A ⟶ B}
     (h : ∀ a, first f a = first g a) : f = g := by
   apply Subtype.ext
-  apply CategoryTheory.Prod.hom_ext
+  apply ext2
   · exact ConcreteCategory.hom_ext _ _ h
   · apply ConcreteCategory.hom_ext
     intro x
     exact (e x).elim
 
-def arbitraryFirst {A B : EM} (e : A.A.2 → Empty) (f : A.A.1 → B.A.1) : A ⟶ B :=
-  ⟨(↾f, ↾fun a => (e a).elim), by
+def arbitraryFirst {A B : EM.{u}} (e : right A → PEmpty.{u+1}) (f : left A → left B) : A ⟶ B :=
+  ⟨lift2 (↾f) (↾fun a => (e a).elim), by
     intro X g
-    apply CategoryTheory.Prod.hom_ext
+    apply ext2
     · apply ConcreteCategory.hom_ext
       intro t
-      exact (e (g.2 t.1)).elim
+      exact (e (g.app (atIdx true) t.1)).elim
     · apply ConcreteCategory.hom_ext
       intro x
-      exact (e (g.2 x)).elim⟩
+      exact (e (g.app (atIdx true) x)).elim⟩
 
-abbrev probe := bare Unit
-abbrev colors := bare Bool
-abbrev generators := free Bool
+abbrev probe := bare PUnit.{u+1}
+abbrev colors := bare (ULift.{u} Bool)
+abbrev generators := free (one (ULift.{u} Bool))
 
-def point {A : EM} (x : A.A.1) : probe ⟶ A :=
+def point {A : EM.{u}} (x : left A) : probe ⟶ A :=
   arbitraryFirst id (fun _ => x)
 
-lemma probe_eq {A B : EM} (f : A ⟶ B) (a b : A.A.1) :
+lemma probe_eq {A B : EM.{u}} (f : A ⟶ B) (a b : left A) :
     point a ≫ f = point b ≫ f ↔ first f a = first f b := by
   constructor
   · intro h
-    exact congrArg (fun z : probe ⟶ B => first z ()) h
+    exact congrArg (fun z : probe ⟶ B => first z PUnit.unit) h
   · intro h
     exact extEmpty id (fun _ => h)
 
-def label (b : Bool) : diagonal.obj Unit ⟶ generators.A :=
-  (↾fun _ => (b, false), ↾fun _ => false)
+def label (b : Bool) : diag.obj (one PUnit.{u+1}) ⟶ generators.{u}.carrier :=
+  lift2 (↾fun _ => (ULift.up b, false)) (↾fun _ => ULift.up false)
 
-lemma respectsFlip {B : EM} (h : generators ⟶ B)
-    (h0 : first h (false,false) = first h (true,false)) :
-    first h (false,true) = first h (true,true) := by
+lemma respectsFlip {B : EM.{u}} (h : generators ⟶ B)
+    (h0 : first h (ULift.up false,false) = first h (ULift.up true,false)) :
+    first h (ULift.up false,true) = first h (ULift.up true,true) := by
   have he : label false ≫ h.val = label true ≫ h.val := by
-    refine CategoryTheory.Prod.hom_ext ?_ rfl
+    refine ext2 ?_ rfl
     apply ConcreteCategory.hom_ext
     intro _
     exact h0
-  have ha : generators.act (label false) ≫ h.val = generators.act (label true) ≫ h.val := by
+  have ha : generators.action (label false) ≫ h.val =
+      generators.action (label true) ≫ h.val := by
     rw [h.property, h.property, he]
-  exact congrArg (fun z : M.T.obj Unit ⟶ B.A => z.1 ((),true)) ha
+  exact congrArg (fun z : writer.obj (one PUnit.{u+1}) ⟶ B.carrier =>
+    z.app (atIdx false) (PUnit.unit,true)) ha
 
 section
 
-variable [HasBinaryProducts EM]
+variable [HasBinaryProducts EM.{u}]
 
-noncomputable def paint {A : EM} (z : A.A.1 → Bool) : probe ⨯ A ⟶ colors :=
-  arbitraryFirst (fun a => (prod.fst (X := probe) (Y := A)).val.2 a)
-    (fun t => z (first prod.snd t))
+noncomputable def paint {A : EM.{u}} (z : left A → Bool) : probe ⨯ A ⟶ colors :=
+  arbitraryFirst (fun a => (prod.fst (X := probe) (Y := A)).val.app (atIdx true) a)
+    (fun t => ULift.up (z (first prod.snd t)))
 
-lemma paintPoint {A : EM} (z : A.A.1 → Bool) (x : A.A.1) :
+lemma paintPoint {A : EM.{u}} (z : left A → Bool) (x : left A) :
     (prod.functor.obj probe).map (point x) ≫ paint z =
-      prod.fst ≫ point (A := colors) (z x) := by
-  apply extEmpty (fun a => (prod.fst (X := probe) (Y := probe)).val.2 a)
+      prod.fst ≫ point (A := colors) (ULift.up (z x)) := by
+  apply extEmpty (fun a => (prod.fst (X := probe) (Y := probe)).val.app (atIdx true) a)
   intro t
-  change z (first prod.snd (first (prod.map (𝟙 probe) (point x)) t)) = z x
+  change ULift.up.{u} (z (first prod.snd (first (prod.map (𝟙 probe) (point x)) t))) =
+    ULift.up (z x)
   rw [← first_comp, prod.map_snd]
   rfl
 
-lemma paint_eq {A : EM} (z : A.A.1 → Bool) (x y : A.A.1) :
+lemma paint_eq {A : EM.{u}} (z : left A → Bool) (x y : left A) :
     (prod.functor.obj probe).map (point x) ≫ paint z =
       (prod.functor.obj probe).map (point y) ≫ paint z ↔ z x = z y := by
   rw [paintPoint, paintPoint]
   constructor
   · intro h
-    let u : probe ⟶ probe ⨯ probe := prod.lift (𝟙 _) (𝟙 _)
-    exact congrArg (fun k : probe ⨯ probe ⟶ colors => first (u ≫ k) ()) h
+    let u : probe.{u} ⟶ probe ⨯ probe := prod.lift (𝟙 _) (𝟙 _)
+    exact congrArg (fun k : probe ⨯ probe ⟶ colors =>
+      (first (u ≫ k) PUnit.unit).down) h
   · intro h
     rw [h]
 
-lemma obstruction : ¬ (prod.functor.obj probe).IsLeftAdjoint := by
+lemma obstruction : ¬ (prod.functor.obj probe.{u}).IsLeftAdjoint := by
   intro h
-  obtain ⟨R,⟨adj⟩⟩ := h.exists_rightAdjoint
-  let z : generators.A.1 → Bool := fun a => a.1 && a.2
+  obtain ⟨G,⟨adj⟩⟩ := h.exists_rightAdjoint
+  let z : left generators.{u} → Bool := fun a => a.1.down && a.2
   let f := (adj.homEquiv generators colors) (paint z)
-  have he (x y : generators.A.1) : first f x = first f y ↔ z x = z y := by
+  have he (x y : left generators.{u}) : first f x = first f y ↔ z x = z y := by
     rw [← probe_eq f, ← paint_eq]
     unfold f
     erw [← adj.homEquiv_naturality_left (point x) (paint z),
       ← adj.homEquiv_naturality_left (point y) (paint z)]
     exact (adj.homEquiv _ _).injective.eq_iff
-  have hf := (he (false,true) (true,true)).mp
-    (respectsFlip f ((he (false,false) (true,false)).mpr rfl))
+  have hf := (he (ULift.up false,true) (ULift.up true,true)).mp
+    (respectsFlip f ((he (ULift.up false,false) (ULift.up true,false)).mpr rfl))
   exact Bool.false_ne_true hf
 
 end
 
+lemma failure : ¬ IsElementaryTopos EM.{u} := by
+  rintro ⟨_,_,cart,⟨closed⟩⟩
+  let : CartesianMonoidalCategory EM.{u} := cart
+  let : MonoidalClosed EM.{u} := closed
+  exact obstruction (CartesianMonoidalCategory.isLeftAdjoint_prod_functor probe.{u})
+
 end Lozio
 
-open Lozio
-
-theorem OMA.solution : type_of% @OMA.S_mo_466754.main := by
-  refine ⟨⟨both, ⟨diagonalAdj⟩⟩, M, ⟨readout, ⟨writerAdj⟩⟩, ?_⟩
-  rintro ⟨prods, h⟩
-  exact obstruction (h probe)
+open Lozio in
+theorem OMA.disproof : ¬ (type_of% @OMA.S_mo_466754.main) := by
+  intro h
+  exact failure (h Lozio.diag writer M toposOne toposTwo ⟨readout,⟨writerAdj⟩⟩)
